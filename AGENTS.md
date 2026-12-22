@@ -1025,8 +1025,8 @@ this is *what*.
 - **Shareable links.** `syncUrl()` reflects the full reading state into
   the URL via `history.replaceState` after every render: `d` (Shabbat
   date), `wd` (weekday-reading flag), `h` (holiday key), `il` (Israel
-  calendar), `mode` (annual, only when not triennial), `maftir` (regular
-  maftir toggle), `al` (aliyah filter, only when a strict subset is
+  calendar), `mode` and `maftir` (regular maftir toggle; both always
+  written on Shabbat links since Dec 2026, see the end of this file), `al` (aliyah filter, only when a strict subset is
   selected), `sc` (scroll position). `init()` parses the same params on
   load, with graceful fallback to today's Shabbat on malformed/missing
   input — verified with a standalone Node harness against six cases
@@ -1731,3 +1731,5 @@ initial-load timing fix (§3), all the Hebrew-text-processing edge cases
   - A new URL parameter that changes the reading in `syncUrl()`/`init()` needs the same in `shareCard()`.
   - `og:url` must carry the query, or Facebook shows the start page's card. Apps cache cards, so an already shared link can keep the old one for a while.
   - Local check with the function running: `npx wrangler pages dev .` (a plain static server doesn't run it).
+
+- **Shabbat links always carry `mode` and `maftir`** (Dec 2026): both used to be left out at their defaults, and `init()` then kept the recipient's `localStorage` values, so a Triennial link opened in Full Kriyah (other verses) for someone who last used that. On a Shabbat link a missing value now means Triennial / Regular Maftir off. General rule: a URL parameter whose setting is also saved in `localStorage` must never be omitted "because it's the default". Test: `tests/validate-share-links.js` (stubbed network).
