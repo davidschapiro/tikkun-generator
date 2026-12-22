@@ -1725,3 +1725,9 @@ initial-load timing fix (§3), all the Hebrew-text-processing edge cases
 - **Flash checks:** the nav test records every value of `#dateDisplay` with a MutationObserver during a transition; add the same check for any new stop type.
 
 - **Link to the Verein's website** (Nov 2026): the footer says "A project of Kahal Masorti e.V." linking to https://www.kahal-masorti.de/ (the main site is on .de; Tikkun stays on .org), and the Impressum name links there too. Part of helping the main site rank for its own name.
+
+- **Link previews per reading** (Dec 2026): preview crawlers don't run JavaScript, so `functions/index.js` (Cloudflare Pages Function, `/` only) rewrites the og:/twitter: tags from the query string; logic in `share-card.mjs`, test `tests/validate-share-card.js` (Node only, no browser).
+  - It reads `PARASHA_LISTS`, `HOLIDAY_DATA` and `ROSH_CHODESH` out of `index.html` as text: `const X = {`, then one line per locale. Changing that layout breaks the cards (the page itself still loads; the test catches it).
+  - A new URL parameter that changes the reading in `syncUrl()`/`init()` needs the same in `shareCard()`.
+  - `og:url` must carry the query, or Facebook shows the start page's card. Apps cache cards, so an already shared link can keep the old one for a while.
+  - Local check with the function running: `npx wrangler pages dev .` (a plain static server doesn't run it).
