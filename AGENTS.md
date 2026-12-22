@@ -1733,3 +1733,6 @@ initial-load timing fix (§3), all the Hebrew-text-processing edge cases
   - Local check with the function running: `npx wrangler pages dev .` (a plain static server doesn't run it).
 
 - **Shabbat links always carry `mode` and `maftir`** (Dec 2026): both used to be left out at their defaults, and `init()` then kept the recipient's `localStorage` values, so a Triennial link opened in Full Kriyah (other verses) for someone who last used that. On a Shabbat link a missing value now means Triennial / Regular Maftir off. General rule: a URL parameter whose setting is also saved in `localStorage` must never be omitted "because it's the default". Test: `tests/validate-share-links.js` (stubbed network).
+- **Card pictures** (Dec 2026): `img/cards/<slug>.png`, `weekday-<slug>.png` for weekday readings; built by `scripts/build-card-images.js` from `scripts/card-names.json` (names from `@hebcal/leyning`, 2026-2059, both locales), which also writes `card-images.mjs`. A reading without a picture gets `og-image.png`. No rebuild needed after a calendar refresh.
+  - Weekday readings between the last parasha and Simchat Torah are **Vezot Haberakhah**, not Bereshit; it isn't in `PARASHA_LISTS`, so `weekdayCard()` handles it.
+  - `refresh.yml` runs `validate-share-card.js` before committing new data, because the bot's push doesn't trigger `test.yml`.

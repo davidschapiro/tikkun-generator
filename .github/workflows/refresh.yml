@@ -27,6 +27,8 @@ jobs:
       # A failure stops the job here, so data the link previews can't read is
       # never committed. Pushes made by this job don't trigger test.yml.
       - name: Check link previews against the new data
+        env:
+          CALENDAR_REFRESH: '1'
         run: node tests/validate-share-card.js
 
       - name: Commit updated index.html

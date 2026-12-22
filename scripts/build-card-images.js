@@ -1,0 +1,76 @@
+// Builds the link-preview pictures img/cards/*.png and card-images.mjs.
+// Run: node scripts/build-card-images.js   (needs Playwright, and Python with
+// Pillow to shrink the files; ~1 min). Only needed when a name or the
+// design changes, not after a calendar refresh: names repeat every year.
+//
+// Names: scripts/card-names.json, taken from @hebcal/leyning (all readings
+// 2026-2059, Diaspora and Israel), without nikud. Holidays use full spelling
+// (סוכות, חול המועד, כיפור); parashiot keep the Torah's.
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'img', 'cards');
+const { parashiot, holidays } = JSON.parse(fs.readFileSync(path.join(__dirname, 'card-names.json'), 'utf8'));
+const font = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/url\('(data:font\/woff2[^']+)'\)/)[1];
+
+function holidayCard(name, he) {
+  if (/Hoshana Raba/.test(name)) return ['הושענא רבה', 'Hoshana Raba', 'Holiday Torah reading'];
+  let en = name, note = '';
+  const m = name.match(/^(.*?) (?:\((.*)\)|(on (?:Sunday|Monday)))$/);
+  if (m) { en = m[1]; note = m[2] || m[3]; he = he.replace(/ \(.*\)$/, ''); }
+  if (/^CH/.test(note)) note = 'Chol ha-Moed';
+  const kind = /^Rosh Chodesh/.test(name) ? 'Rosh Chodesh' : /Tzom|Ta’anit|Asara|Tish’a/.test(name) ? 'Fast day' : 'Holiday';
+  return [he, en, `${kind} Torah reading${note ? ' · ' + note : ''}`];
+}
+
+(async () => {
+  const { slug } = await import('../share-card.mjs');
+  const cards = {};
+  for (const [en, he] of Object.entries(parashiot)) {
+    if (en !== 'Vezot Haberakhah') cards[slug(en)] = [he, en, 'Shabbat Torah reading']; // never read on Shabbat as a parasha
+    cards['weekday-' + slug(en)] = [he, en, 'Weekday Torah reading'];
+  }
+  for (const [en, he] of Object.entries(holidays)) cards[slug(en)] = holidayCard(en, he);
+
+  fs.rmSync(OUT, { recursive: true, force: true });
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch();
+  const names = Object.keys(cards);
+  await Promise.all([0, 1, 2, 3].map(async w => {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+    await page.setContent(`<style>@font-face{font-family:Stam;src:url('${font}')}*{box-sizing:border-box;margin:0}
+      body{width:1200px;height:630px;background:#1c1814;border:10px solid #c49a20;font-family:'DejaVu Sans',sans-serif;text-align:center;color:#f0ece0;display:flex;flex-direction:column;align-items:center}
+      .t{margin-top:32px;font-size:28px;color:#c8c0b0}.h{flex:1;min-height:0;display:flex;align-items:center;font-family:Stam;color:#c49a20}.h span{white-space:nowrap}
+      #e{font-weight:bold;border-bottom:4px solid #c49a20;padding-bottom:10px;white-space:nowrap}#s{margin-top:24px;font-size:34px;color:#c8c0b0}.u{margin:26px 0 30px;font-size:24px;color:#8a7e70}</style>
+      <div class=t>Tikkun · <bdi>תיקון קוראים</bdi></div><div class=h dir=rtl><span id=h></span></div><div id=e></div><div id=s></div><div class=u>tikkun.kahal-masorti.org</div>`);
+    await page.evaluate(() => document.fonts.load('100px Stam', 'א'));
+    for (let i = w; i < names.length; i += 4) {
+      const problem = await page.evaluate(([he, en, sub]) => {
+        const e = document.getElementById('e'), h = document.getElementById('h');
+        const fit = (el, size, maxH) => { for (; size > 20; size -= 2) { el.style.fontSize = size + 'px'; const r = el.getBoundingClientRect(); if (r.width <= 1040 && r.height <= maxH) break; } return size; };
+        document.getElementById('s').textContent = sub;
+        e.textContent = en; fit(e, 64, 200);
+        h.style.lineHeight = '1.15'; h.style.fontSize = '20px'; h.textContent = he;
+        const space = document.querySelector('.h').getBoundingClientRect().height - 10;
+        if (fit(h, 180, space) < 112 && he.includes(' ')) {
+          // Two lines; never between חול and המועד.
+          const i = he.indexOf('חול המועד');
+          const at = i > 0 && !he.startsWith('שבת') ? i : he.lastIndexOf(' ') + 1;
+          h.replaceChildren(he.slice(0, at).trim(), document.createElement('br'), he.slice(at));
+          h.style.lineHeight = '1.05'; fit(h, 112, space - 14);
+        }
+        return document.fonts.check('100px Stam', he) && parseFloat(h.style.fontSize) >= 90 ? '' : `${en}: ${h.style.fontSize}`;
+      }, cards[names[i]]);
+      if (problem) console.log('CHECK', problem);
+      await page.screenshot({ path: path.join(OUT, names[i] + '.png') });
+    }
+  }));
+  await browser.close();
+  // 16 colours are enough for flat text and cut the size by about 3/4.
+  execFileSync('python3', ['-c', `import sys,glob
+from PIL import Image
+for f in glob.glob(sys.argv[1]+'/*.png'):
+    Image.open(f).convert('RGB').quantize(16,dither=0).save(f,optimize=True)`, OUT]);
+  fs.writeFileSync(path.join(ROOT, 'card-images.mjs'), `// Generated by scripts/build-card-images.js: the pictures in img/cards/.\nexport default new Set(${JSON.stringify(names.sort(), null, 1)});\n`);
+  console.log(names.length, 'pictures');
+})();
