@@ -46,3 +46,9 @@ jobs:
         
       - name: Run congregation blue test
         run: node tests/validate-congregation.js
+
+      - name: Run share card test
+        run: node tests/validate-share-card.js
+
+      - name: Run share links test
+        run: node tests/validate-share-links.js
