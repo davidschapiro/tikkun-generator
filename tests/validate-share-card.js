@@ -19,6 +19,8 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : '  FAIL ') + msg); if
   const rcs = JSON.parse(html.match(/const ROSH_CHODESH = (\{.*\});/)[1]);
   const shift = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
 
+  const taken0 = d => Object.keys(hol.diaspora).some(k => k.startsWith(d));
+
   let bad = [];
   for (const loc of ['diaspora', 'israel']) {
     const il = loc === 'israel' ? '&il=1' : '';
@@ -32,11 +34,30 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : '  FAIL ') + msg); if
     }
     for (const p of lists[loc]) for (const back of [5, 2]) {
       const c = card(`wd=1&d=${shift(p.date, -back)}${il}`);
-      if (!c || c.title !== `${p.name} · Weekday Reading · Tikkun`) bad.push([loc, p.date, back, c]);
+      const beforeSimchatTorah = p.name === 'Bereshit' && Object.keys(hol[loc]).some(k => k.includes('Shmini Atzeret') && k.slice(0, 10) > shift(p.date, -back) && k.slice(0, 10) < p.date);
+      if (!c || c.title !== `${beforeSimchatTorah ? 'Vezot Haberakhah' : p.name} · Weekday Reading · Tikkun`) bad.push([loc, p.date, back, c]);
     }
   }
   for (const [k, rc] of Object.entries(rcs)) { const c = card('h=rc|' + k); if (!c || !c.title.startsWith(rc.title)) bad.push([k, c]); }
   check(!bad.length, 'every embedded parasha, weekday, holiday and Rosh Chodesh link names its reading ' + JSON.stringify(bad.slice(0, 3)));
+
+  // Every reading has its own picture, and every listed picture exists.
+  const { default: images } = await import('../card-images.mjs');
+  const exists = f => fs.existsSync(path.join(__dirname, '..', f));
+  const noPic = [];
+  for (const loc of ['diaspora', 'israel']) {
+    const qs = [...lists[loc].flatMap(p => [`d=${p.date}`, `d=${shift(p.date, -5)}&wd=1`]), ...Object.keys(hol[loc]).map(k => 'h=' + encodeURIComponent(k)), ...Object.keys(rcs).map(k => 'h=rc|' + k)];
+    for (const q of qs) { const c = card(q + (loc === 'israel' ? '&il=1' : '')); if (!c.image || !exists(c.image)) noPic.push(q); }
+  }
+  // In the calendar refresh a new name without a picture is no reason to
+  // reject the data (the general picture is used), so it only warns there.
+  if (noPic.length && process.env.CALENDAR_REFRESH) console.log('  warn no picture for ' + noPic.splice(0).join(' '));
+  check(!noPic.length && [...images].every(n => exists(`img/cards/${n}.png`)), 'every reading has its own picture ' + noPic.slice(0, 5));
+  check(card('cr=1_Genesis.1.1-1.5').image === null, 'a custom reading keeps the general picture');
+  const stDay = Object.keys(hol.diaspora).find(k => /\|Shmini Atzeret/.test(k)).slice(0, 10);
+  let thuBefore = shift(stDay, -1);
+  while (taken0(thuBefore) || ![1, 4].includes(new Date(thuBefore).getUTCDay())) thuBefore = shift(thuBefore, -1);
+  check(card(`d=${thuBefore}&wd=1`).title.startsWith('Vezot Haberakhah ·'), `weekday before Simchat Torah is Vezot Haberakhah (${thuBefore})`);
 
   // A plain week: Monday and Thursday are one stop; the old Shabbat-date
   // links give the same card.

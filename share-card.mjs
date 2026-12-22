@@ -6,6 +6,8 @@
 // keeps updating one place only. The URL scheme is syncUrl()'s:
 // d (+wd), h, ct/cr, al, mode, il.
 
+import CARD_IMAGES from './card-images.mjs';
+
 const SITE = 'https://tikkun.kahal-masorti.org/';
 const RC_GENERIC_KEY = 'rosh-chodesh|Rosh Chodesh';
 const NAMES = { 1: 'Rishon', 2: 'Sheni', 3: 'Shlishi', 4: "Revi'i", 5: 'Chamishi', 6: 'Shishi', 7: "Shvi'i", maftir: 'Maftir' };
@@ -55,6 +57,9 @@ function verses(ranges, al, whole, simchatTorah) {
   return picked.map(k => `${aliyahName(k, ranges[k], simchatTorah)} ${shortRange(ranges[k])}`).join(', ');
 }
 
+// File name of a reading's picture in img/cards/ (weekday ones get "weekday-").
+export const slug = name => name.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
 function weekdayCard(d, html, loc) {
   const holidays = embedded(html, 'HOLIDAY_DATA', loc);
   // Same rule as buildChronologicalEntries(): Monday and Thursday are one
@@ -69,9 +74,16 @@ function weekdayCard(d, html, loc) {
   // (not always this week's: a Yom Tov Shabbat has no parasha).
   const list = embedded(html, 'PARASHA_LISTS', loc);
   const p = d >= addDays(list[0].date, -6) ? list.find(x => x.date >= d) : null;
+  let name = p && p.name, from = p && p.ranges['1'].split('-')[0];
+  // Between the last parasha and Simchat Torah the weekday reading is Vezot
+  // Haberakhah, which is never a Shabbat parasha and so not in the list.
+  if (name === 'Bereshit' && Object.keys(holidays).some(k => /\|(Shmini Atzeret|Simchat Torah)/.test(k) && k.slice(0, 10) > d && k.slice(0, 10) < p.date)) {
+    name = 'Vezot Haberakhah'; from = 'Deuteronomy 33:1';
+  }
   return {
-    title: p ? `${p.name} · Weekday Reading` : 'Weekday Reading',
-    parts: [daysLabel(days), p && `from ${p.ranges['1'].split('-')[0]}`],
+    title: name ? `${name} · Weekday Reading` : 'Weekday Reading',
+    parts: [daysLabel(days), from && `from ${from}`],
+    image: name && 'weekday-' + slug(name),
   };
 }
 
@@ -93,7 +105,7 @@ function holidayCard(key, html, loc, al) {
     days = isDate(date) ? [date] : [];
   }
   const simchatTorah = /^Simchat Torah/.test(title);
-  return { title, parts: [days.length && daysLabel(days), verses(r, al, r.torah || span(r), simchatTorah)] };
+  return { title, parts: [days.length && daysLabel(days), verses(r, al, r.torah || span(r), simchatTorah)], image: slug(title) };
 }
 
 function shabbatCard(d, html, loc, al, mode) {
@@ -106,7 +118,7 @@ function shabbatCard(d, html, loc, al, mode) {
   }
   const triennial = mode !== 'full' && p.triennial;
   const r = triennial || p.ranges;
-  return { title: p.name, parts: [daysLabel([date]), verses(r, al, span(r)), triennial ? 'Triennial' : 'Full Kriyah'] };
+  return { title: p.name, parts: [daysLabel([date]), verses(r, al, span(r)), triennial ? 'Triennial' : 'Full Kriyah'], image: slug(p.name) };
 }
 
 function customCard(ct, cr, al) {
@@ -121,7 +133,7 @@ function customCard(ct, cr, al) {
   return { title: (ct || '').slice(0, 80) || 'Custom reading', parts: [verses(ranges, al, list.join(', '), simchatTorah)] };
 }
 
-// {title, description} for a link, or null to keep the generic card.
+// {title, description, image} for a link (image null: general picture), or null to keep the generic card.
 export function shareCard(html, params) {
   const get = k => params.get(k);
   const loc = get('il') === '1' ? 'israel' : 'diaspora';
@@ -135,12 +147,13 @@ export function shareCard(html, params) {
   if (!card) return null;
   const parts = card.parts.filter(Boolean);
   if (!custom) parts.push(loc === 'israel' ? 'Israel' : 'Diaspora');
-  return { title: `${card.title} · Tikkun`, description: `${parts.join(' · ')}. Practice sheet for Torah readers.` };
+  return { title: `${card.title} · Tikkun`, description: `${parts.join(' · ')}. Practice sheet for Torah readers.`,
+    image: CARD_IMAGES.has(card.image) ? `img/cards/${card.image}.png` : null };
 }
 
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
-export function withShareCard(html, params) {
+export function withShareCard(html, params, origin = SITE) {
   const card = shareCard(html, params);
   if (!card) return html;
   const set = (tag, value) => {
@@ -150,6 +163,10 @@ export function withShareCard(html, params) {
   set('twitter:title', card.title);
   set('og:description', card.description);
   set('twitter:description', card.description);
+  if (card.image) {
+    set('og:image', new URL(card.image, origin).href);
+    set('twitter:image', new URL(card.image, origin).href);
+  }
   // Without this, Facebook & co. treat the link as the start page and show
   // the start page's card.
   set('og:url', `${SITE}?${params}`);

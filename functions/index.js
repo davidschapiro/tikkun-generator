@@ -10,7 +10,7 @@ export async function onRequestGet({ request, next }) {
   if (res.status !== 200 || !['d', 'h', 'cr'].some(k => url.searchParams.has(k))) return res;
   const fallback = res.clone();
   try {
-    const html = withShareCard(await res.text(), url.searchParams);
+    const html = withShareCard(await res.text(), url.searchParams, url.origin);
     const headers = new Headers(res.headers);
     headers.delete('etag'); // belongs to the unmodified file
     headers.delete('content-length');
